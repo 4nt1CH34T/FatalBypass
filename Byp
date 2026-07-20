@@ -1,0 +1,129 @@
+local bypassAC = false
+
+pcall(function()
+	if not hookmetamethod or not hookfunction or not getrawmetatable then return end
+
+	local runService = game:GetService("RunService")
+	local replicatedStorage = game:GetService("ReplicatedStorage")
+
+	local handShake = replicatedStorage:WaitForChild("Remotes"):WaitForChild("CharacterSoundEvent")
+
+	local bindEvent = Instance.new("BindableEvent")
+
+	local shuffleFunc
+	local dynamicWhitelist = {}
+	local whitelistLocked = false
+
+	local tableEquality = function(x: table, y: table)
+		if #x ~= #y then return false end
+		for i = 1, #x do
+			if x[i] ~= y[i] then return false end
+		end
+		return true
+	end
+	
+	for _, v in next, getgc(true) do
+		if type(v) == "function" and islclosure(v) then
+			local i = 1
+			while true do
+				local ok, up = pcall(debug.getupvalue, v, i)
+				if not ok or up == nil then break end
+
+				if up == runService.Heartbeat then
+					pcall(setupvalue, v, i, bindEvent.Event)
+				end
+
+				i += 1
+			end
+		end
+	end
+
+	for _, v in next, getgc(true) do
+		if type(v) == "function" and islclosure(v) then
+			pcall(function()
+				local info = getrenv().debug.info(v, "s")
+				if not info or not string.find(info, "PlayerModule") then return end
+				if table.find(getconstants(v), 90001) then
+					shuffleFunc = v
+				end
+			end)
+		end
+	end
+
+	if not shuffleFunc then return end
+
+	local oldSub
+	oldSub = hookfunction(string.sub, newcclosure(function(...)
+		local args = { ... }
+
+		if not checkcaller() then
+			if args[2] == -2 and args[3] == -2 then
+				return "n"
+			end
+			if args[2] == -1 then
+				return " "
+			end
+		end
+
+		return oldSub(...)
+	end))
+
+	local primShuffle
+	primShuffle = hookfunction(shuffleFunc, newcclosure(function(...)
+		local args = { ... }
+
+		if rawlen(args) >= 9 then
+			local sequence = {
+				args[3], args[4], args[5],
+				args[7], args[8], args[9]
+			}
+
+			if not whitelistLocked then
+				local exists = false
+
+				for _, pass in next, dynamicWhitelist do
+					if tableEquality(sequence, pass) then
+						exists = true
+						break
+					end
+				end
+
+				if not exists then
+					dynamicWhitelist[#dynamicWhitelist + 1] = sequence
+				end
+
+				if #dynamicWhitelist >= 3 then
+					whitelistLocked = true
+				end
+
+				return primShuffle(...)
+			end
+
+			local matched = false
+
+			for _, pass in next, dynamicWhitelist do
+				if tableEquality(sequence, pass) then
+					matched = true
+					break
+				end
+			end
+
+			if matched then
+				return primShuffle(...)
+			else
+				local w = dynamicWhitelist[1]
+				if w then
+					args[3], args[4], args[5],
+					args[7], args[8], args[9] =
+						w[1], w[2], w[3], w[4], w[5], w[6]
+
+					return primShuffle(table.unpack(args))
+				end
+			end
+		end
+
+		return primShuffle(...)
+	end))
+
+	bypassAC = true
+end)
